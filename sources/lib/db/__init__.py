@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import (
 
 from sources.config import config
 
-async_engine = create_async_engine(url=config.async_db_url)
+# pool_pre_ping: a PostgreSQL restart kills pooled connections, and without it
+# the first query on each one fails.
+async_engine = create_async_engine(url=config.async_db_url, pool_pre_ping=True)
 async_session_factory = async_sessionmaker(
     bind=async_engine,
     expire_on_commit=False,
