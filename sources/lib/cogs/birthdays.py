@@ -18,7 +18,6 @@ from discord.ext import commands
 from sources.config import config
 from sources.lib.db.models import GuildMemberBirthday, GuildSettings
 from sources.lib.db.operations.birthdays import (
-    get_all_unannounced_birthdays_for_guild,
     get_guild_birthdays,
     get_guild_member_birthday,
     get_guild_settings,
@@ -44,6 +43,8 @@ _DEFAULT_MESSAGE_WITH_AGE = (
     "🎂 Happy birthday, {mention}! You're turning **{age}** today! 🎉"
 )
 _PLACEHOLDER_RE = re.compile(r'\{(mention|username|display_name|age)\}')
+_MAX_REPLY_LENGTH = 2000  # Discord message content limit
+_NO_TIMEZONE_NOTE = 'skipped: no timezone (use /force-timezone or /server timezone-set)'
 
 
 @dataclass
@@ -55,7 +56,53 @@ class _BirthdayEvent:
     channel_id: int
     role_id: int | None
     birth_year: int | None
+    local_now: datetime
     record: GuildMemberBirthday
+
+    @property
+    def is_announced(self) -> bool:
+        """Return True if this local year's announcement was already sent."""
+        announced = self.record.last_announced_year
+        return announced is not None and announced >= self.local_now.year
+
+
+def _utc_now() -> datetime:
+    """Return the current time in UTC."""
+    return datetime.now(tz=UTC)
+
+
+def _is_birthday(record: GuildMemberBirthday, now: datetime) -> bool:
+    """Return True if the date of ``now`` is the day and month of the birthday.
+
+    Args:
+        record: The birthday record.
+        now: The moment to check, in the timezone whose date matters.
+    """
+    return (record.birthday_month, record.birthday_day) == (now.month, now.day)
+
+
+def _format_check_report(
+    guild: discord.Guild, results: list[tuple[int, list[str]]]
+) -> str:
+    """Render the /birthday check reply, cut to fit into one Discord message.
+
+    Args:
+        guild: The guild the members belong to.
+        results: Pairs of user ID and outcome notes.
+    """
+    if not results:
+        return 'No birthdays today on this server.'
+
+    lines: list[str] = []
+    for user_id, notes in results:
+        member = guild.get_member(user_id)
+        name = member.display_name if member else f'Unknown user ({user_id})'
+        lines.append(f'**{name}** — {", ".join(notes)}')
+
+    report = '\n'.join(lines)
+    if len(report) > _MAX_REPLY_LENGTH:
+        report = f'{report[: _MAX_REPLY_LENGTH - 1]}…'
+    return report
 
 
 def _format_message(
@@ -137,6 +184,8 @@ class BirthdaysCog(commands.Cog):
         self.bot = bot
         self._logger = Logger()
         self._scheduler = AsyncIOScheduler()
+        # The hourly job and /birthday check must not announce the same birthday.
+        self._lock = asyncio.Lock()
 
     async def cog_load(self) -> None:
         """Start the hourly birthday scheduler and ensure the images directory exists."""
@@ -161,6 +210,80 @@ class BirthdaysCog(commands.Cog):
     # Cron job
     # ------------------------------------------------------------------
 
+    async def _resolve_local_now(
+        self, user_id: int, guild_tz: str | None, now_utc: datetime
+    ) -> datetime | None:
+        """Return the current time in a member's effective timezone.
+
+        The member's own timezone wins over the guild one.
+
+        Args:
+            user_id: Discord user ID.
+            guild_tz: The guild fallback timezone, if configured.
+            now_utc: The current time in UTC.
+
+        Returns:
+            The local time, or None if there is no usable timezone.
+        """
+        db_user = await get_user(user_id)
+        tz_str = (db_user.timezone if db_user else None) or guild_tz
+        if not tz_str:
+            return None
+
+        try:
+            tz = pytz.timezone(tz_str)
+        except pytz.UnknownTimeZoneError:
+            self._logger.warning('Unknown timezone %r for user %d', tz_str, user_id)
+            return None
+
+        return now_utc.astimezone(tz)
+
+    async def _get_guild_birthdays_today(
+        self, guild: discord.Guild, settings: GuildSettings, now_utc: datetime
+    ) -> tuple[list[_BirthdayEvent], list[int]]:
+        """Return the guild members whose birthday is today in their local time.
+
+        Pure data logic — no Discord delivery calls.
+
+        Args:
+            guild: The guild to check.
+            settings: Its settings, with a birthday channel configured.
+            now_utc: The current time in UTC.
+
+        Returns:
+            Today's events, announced ones included, and the IDs of members with
+            no usable timezone whose birthday is today in UTC.
+        """
+        events: list[_BirthdayEvent] = []
+        without_timezone: list[int] = []
+
+        for bday in await get_guild_birthdays(guild.id):
+            if guild.get_member(bday.user_id) is None:
+                continue
+
+            local_now = await self._resolve_local_now(
+                bday.user_id, settings.timezone, now_utc
+            )
+            if local_now is None:
+                if _is_birthday(bday, now_utc):
+                    without_timezone.append(bday.user_id)
+                continue
+
+            if _is_birthday(bday, local_now):
+                events.append(
+                    _BirthdayEvent(
+                        guild_id=guild.id,
+                        user_id=bday.user_id,
+                        channel_id=settings.birthday_channel_id,
+                        role_id=settings.birthday_role_id,
+                        birth_year=bday.birth_year,
+                        local_now=local_now,
+                        record=bday,
+                    )
+                )
+
+        return events, without_timezone
+
     async def _get_todays_birthday_events(self) -> list[_BirthdayEvent]:
         """Return unannounced birthday events where it is currently 9am in the user's timezone.
 
@@ -169,7 +292,7 @@ class BirthdaysCog(commands.Cog):
 
         Pure data logic — no Discord delivery calls.
         """
-        now_utc = datetime.now(tz=UTC)
+        now_utc = _utc_now()
         events: list[_BirthdayEvent] = []
 
         for guild in self.bot.guilds:
@@ -177,49 +300,104 @@ class BirthdaysCog(commands.Cog):
             if not settings or not settings.birthday_channel_id:
                 continue
 
-            birthdays = await get_all_unannounced_birthdays_for_guild(
-                guild.id, now_utc.year
+            todays, _ = await self._get_guild_birthdays_today(guild, settings, now_utc)
+            events.extend(
+                event
+                for event in todays
+                if event.local_now.hour == _ANNOUNCEMENT_HOUR and not event.is_announced
             )
 
-            for bday in birthdays:
-                if guild.get_member(bday.user_id) is None:
-                    continue
-
-                # Resolve effective timezone: user's own → guild fallback
-                db_user = await get_user(bday.user_id)
-                tz_str = (db_user.timezone if db_user else None) or settings.timezone
-                if not tz_str:
-                    continue
-
-                try:
-                    tz = pytz.timezone(tz_str)
-                except pytz.UnknownTimeZoneError:
-                    self._logger.warning(
-                        'Unknown timezone %r for user %d', tz_str, bday.user_id
-                    )
-                    continue
-
-                local_now = now_utc.astimezone(tz)
-                if local_now.hour != _ANNOUNCEMENT_HOUR:
-                    continue
-                if (
-                    local_now.month != bday.birthday_month
-                    or local_now.day != bday.birthday_day
-                ):
-                    continue
-
-                events.append(
-                    _BirthdayEvent(
-                        guild_id=guild.id,
-                        user_id=bday.user_id,
-                        channel_id=settings.birthday_channel_id,
-                        role_id=settings.birthday_role_id,
-                        birth_year=bday.birth_year,
-                        record=bday,
-                    )
-                )
-
         return events
+
+    async def _assign_birthday_role(self, member: discord.Member, role_id: int) -> str:
+        """Give the member the birthday role if they don't have it yet.
+
+        Args:
+            member: The birthday member.
+            role_id: The configured birthday role ID.
+
+        Returns:
+            A note describing the outcome.
+        """
+        role = member.guild.get_role(role_id)
+        if role is None:
+            return 'role not assigned: role not found'
+        if role in member.roles:
+            return 'role already assigned'
+
+        try:
+            await member.add_roles(role, reason='Birthday')
+        except discord.Forbidden:
+            self._logger.warning(
+                'Cannot assign birthday role in guild %d — missing permissions',
+                member.guild.id,
+            )
+            return 'role not assigned: missing permissions'
+        except discord.HTTPException as exc:
+            self._logger.warning('Failed to assign birthday role: %s', exc)
+            return 'role not assigned: Discord error'
+        return 'role assigned'
+
+    async def _deliver_birthday(self, event: _BirthdayEvent) -> list[str]:
+        """Assign the birthday role and post the announcement if still due.
+
+        Args:
+            event: One birthday event.
+
+        Returns:
+            Notes describing what happened.
+        """
+        guild = self.bot.get_guild(event.guild_id)
+        if guild is None:
+            return []
+
+        member = guild.get_member(event.user_id)
+        if member is None:
+            return []
+
+        channel = guild.get_channel(event.channel_id)
+        if channel is None and not event.is_announced:
+            self._logger.warning(
+                'Birthday channel %d not found in guild %d',
+                event.channel_id,
+                event.guild_id,
+            )
+            return ['not announced: birthday channel not found']
+
+        notes: list[str] = []
+        if event.role_id:
+            notes.append(await self._assign_birthday_role(member, event.role_id))
+
+        if event.is_announced:
+            return [*notes, 'already announced']
+
+        settings = await get_guild_settings(event.guild_id)
+        try:
+            await self._send_announcement(
+                channel, member, event.birth_year, settings, event.local_now.year
+            )
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            self._logger.warning(
+                'Failed to send birthday message in guild %d: %s',
+                event.guild_id,
+                exc,
+            )
+            reason = (
+                'missing permissions in the birthday channel'
+                if isinstance(exc, discord.Forbidden)
+                else 'Discord error'
+            )
+            return [*notes, f'not announced: {reason}']
+
+        await mark_birthday_announced(
+            event.guild_id, event.user_id, event.local_now.year
+        )
+        self._logger.info(
+            'Birthday announced for user %d in guild %d',
+            event.user_id,
+            event.guild_id,
+        )
+        return [*notes, 'announced']
 
     async def _send_birthday_greetings(self, events: list[_BirthdayEvent]) -> None:
         """Assign birthday roles and post announcements for each event.
@@ -227,59 +405,8 @@ class BirthdaysCog(commands.Cog):
         Args:
             events: List of birthday events produced by _get_todays_birthday_events.
         """
-        today = datetime.now(tz=UTC)
-
         for event in events:
-            guild = self.bot.get_guild(event.guild_id)
-            if guild is None:
-                continue
-
-            member = guild.get_member(event.user_id)
-            if member is None:
-                continue
-
-            channel = guild.get_channel(event.channel_id)
-            if channel is None:
-                self._logger.warning(
-                    'Birthday channel %d not found in guild %d',
-                    event.channel_id,
-                    event.guild_id,
-                )
-                continue
-
-            # Assign birthday role
-            if event.role_id:
-                role = guild.get_role(event.role_id)
-                if role and role not in member.roles:
-                    try:
-                        await member.add_roles(role, reason='Birthday')
-                    except discord.Forbidden:
-                        self._logger.warning(
-                            'Cannot assign birthday role in guild %d — missing permissions',
-                            event.guild_id,
-                        )
-                    except discord.HTTPException as exc:
-                        self._logger.warning('Failed to assign birthday role: %s', exc)
-
-            settings = await get_guild_settings(event.guild_id)
-            try:
-                await self._send_announcement(
-                    channel, member, event.birth_year, settings, today.year
-                )
-            except (discord.Forbidden, discord.HTTPException) as exc:
-                self._logger.warning(
-                    'Failed to send birthday message in guild %d: %s',
-                    event.guild_id,
-                    exc,
-                )
-                continue
-
-            await mark_birthday_announced(event.guild_id, event.user_id, today.year)
-            self._logger.info(
-                'Birthday announced for user %d in guild %d',
-                event.user_id,
-                event.guild_id,
-            )
+            await self._deliver_birthday(event)
 
     @staticmethod
     async def _send_announcement(
@@ -317,8 +444,11 @@ class BirthdaysCog(commands.Cog):
             await channel.send(embed=embed)
 
     async def _remove_expired_birthday_roles(self) -> None:
-        """Strip the birthday role from members whose birthday is no longer today."""
-        today = datetime.now(tz=UTC)
+        """Strip the birthday role from members whose local birthday is over.
+
+        Members without a usable timezone are compared with the UTC date.
+        """
+        now_utc = _utc_now()
 
         for guild in self.bot.guilds:
             settings = await get_guild_settings(guild.id)
@@ -331,28 +461,31 @@ class BirthdaysCog(commands.Cog):
 
             for member in role.members:
                 bday = await get_guild_member_birthday(guild.id, member.id)
-                if (
-                    bday is None
-                    or bday.birthday_month != today.month
-                    or bday.birthday_day != today.day
-                ):
-                    try:
-                        await member.remove_roles(role, reason='Birthday ended')
-                    except (discord.Forbidden, discord.HTTPException) as exc:
-                        self._logger.warning(
-                            'Failed to remove birthday role from %d in guild %d: %s',
-                            member.id,
-                            guild.id,
-                            exc,
-                        )
+                if bday is not None:
+                    local_now = await self._resolve_local_now(
+                        member.id, settings.timezone, now_utc
+                    )
+                    if _is_birthday(bday, local_now or now_utc):
+                        continue
+
+                try:
+                    await member.remove_roles(role, reason='Birthday ended')
+                except (discord.Forbidden, discord.HTTPException) as exc:
+                    self._logger.warning(
+                        'Failed to remove birthday role from %d in guild %d: %s',
+                        member.id,
+                        guild.id,
+                        exc,
+                    )
 
     async def _birthday_cron_job(self) -> None:
         """Daily cron job: remove expired roles, then send new birthday announcements."""
         self._logger.info('Running daily birthday job')
         try:
-            await self._remove_expired_birthday_roles()
-            events = await self._get_todays_birthday_events()
-            await self._send_birthday_greetings(events)
+            async with self._lock:
+                await self._remove_expired_birthday_roles()
+                events = await self._get_todays_birthday_events()
+                await self._send_birthday_greetings(events)
             self._logger.info(
                 'Birthday job complete — announced %d birthday(s)', len(events)
             )
@@ -818,6 +951,41 @@ class BirthdaysCog(commands.Cog):
             await interaction.followup.send(embed=embed, file=file)
         else:
             await interaction.followup.send(embed=embed)
+
+    @birthday.command(
+        name='check',
+        description="Announce today's birthdays and assign the birthday role now",
+    )
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def check(self, interaction: discord.Interaction) -> None:
+        """Process today's birthdays on this server without waiting for 9am.
+
+        Args:
+            interaction: The Discord interaction.
+        """
+        await interaction.response.defer(ephemeral=True)
+
+        async with self._lock:
+            settings = await get_guild_settings(interaction.guild_id)
+            if not settings or not settings.birthday_channel_id:
+                await interaction.followup.send(
+                    'No birthday channel is set. Use /birthday channel-set first.',
+                    ephemeral=True,
+                )
+                return
+
+            events, without_timezone = await self._get_guild_birthdays_today(
+                interaction.guild, settings, _utc_now()
+            )
+            results = [
+                (event.user_id, await self._deliver_birthday(event)) for event in events
+            ]
+
+        results.extend((user_id, [_NO_TIMEZONE_NOTE]) for user_id in without_timezone)
+        await interaction.followup.send(
+            _format_check_report(interaction.guild, results), ephemeral=True
+        )
 
     @birthday.command(
         name='force', description='Set a birthday for another member (admin)'

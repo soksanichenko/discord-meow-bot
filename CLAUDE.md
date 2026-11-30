@@ -176,6 +176,7 @@ Domain-specific wrappers live in `sources/lib/db/operations/`.
 | `/birthday preview` | birthdays.py | Preview birthday announcement (admin) |
 | `/birthday force` | birthdays.py | Set birthday for another user (admin) |
 | `/birthday purge` | birthdays.py | Remove birthday for another user (admin) |
+| `/birthday check` | birthdays.py | Announce today's birthdays and assign the role now (admin) |
 | `/server info` | guild.py | Guild info |
 | `/server list-members` | guild.py | List members |
 | `/server timezone-set/remove` | guild.py | Guild fallback timezone (admin) |

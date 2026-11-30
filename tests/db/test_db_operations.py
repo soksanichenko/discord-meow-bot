@@ -1270,23 +1270,6 @@ class TestSetGuildMemberBirthday:
         assert existing.last_announced_year is None
 
 
-class TestGetAllUnannouncedBirthdays:
-    async def test_returns_unannounced_list(self):
-        b1 = SimpleNamespace(user_id=1, last_announced_year=None)
-        session, ctx = _make_session(scalars_rows=[b1])
-        with patch(
-            'sources.lib.db.operations.birthdays.AsyncSession', return_value=ctx
-        ):
-            from sources.lib.db.operations.birthdays import (
-                get_all_unannounced_birthdays_for_guild,
-            )
-
-            result = await get_all_unannounced_birthdays_for_guild(
-                guild_id=1, current_year=2026
-            )
-        assert result == [b1]
-
-
 class TestGetGuildSettings:
     async def test_returns_settings_when_found(self):
         settings = SimpleNamespace(guild_id=1, birthday_channel_id=100)
