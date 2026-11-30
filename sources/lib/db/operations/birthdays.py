@@ -86,29 +86,6 @@ async def get_guild_birthdays(
         return list(await session.scalars(stmt))
 
 
-async def get_all_unannounced_birthdays_for_guild(
-    guild_id: int,
-    current_year: int,
-) -> list[GuildMemberBirthday]:
-    """Return all birthday records for a guild that haven't been announced this year.
-
-    The caller is responsible for filtering by the user's local date.
-
-    Args:
-        guild_id: Discord guild ID.
-        current_year: Current UTC calendar year — used to skip already-announced records.
-    """
-    async with AsyncSession() as session:
-        rows = await session.scalars(
-            select(GuildMemberBirthday).where(
-                GuildMemberBirthday.guild_id == guild_id,
-                (GuildMemberBirthday.last_announced_year == None)  # noqa: E711
-                | (GuildMemberBirthday.last_announced_year < current_year),
-            )
-        )
-        return list(rows)
-
-
 async def mark_birthday_announced(guild_id: int, user_id: int, year: int) -> None:
     """Set last_announced_year to prevent duplicate announcements.
 
