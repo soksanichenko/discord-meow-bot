@@ -54,7 +54,9 @@ Replacement domain and subdomain values must be a single label (letters, numbers
 ### Birthday Reminders
 Tracks members' birthdays per server and announces them at 9:00 in the
 member's local timezone (falls back to the guild timezone if unset).
-On the birthday, a configurable role is assigned and removed the next morning.
+On the birthday, a configurable role is assigned and removed once the member's
+local day is over. If a record was added too late for the 9:00 run,
+`/birthday check` announces it right away.
 
 - `/birthday set/remove/view/list` — manage your own birthday
 - `/birthday channel-set/remove` — set the announcement channel (admin)
@@ -63,6 +65,7 @@ On the birthday, a configurable role is assigned and removed the next morning.
 - `/birthday image-set/remove` — custom announcement image (admin)
 - `/birthday preview` — preview the announcement (admin)
 - `/birthday force/purge` — manage other members' birthdays (admin)
+- `/birthday check` — announce today's birthdays and assign the role now (admin)
 
 ### Message Reminders
 Set a reminder on any message. The bot DMs you at the requested time with
