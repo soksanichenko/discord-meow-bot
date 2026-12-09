@@ -191,6 +191,7 @@ Domain-specific wrappers live in `sources/lib/db/operations/`.
 | `/timezones` | user.py | Show timezone(s) for guild members (admin) |
 | `/domain-fixer ...` | domain_fixer.py | URL domain rules (admin) |
 | `/stats leaderboard` | stats.py | Top message senders |
+| `/stats user [member]` | stats.py | Message count and rank of a member (default: you, ephemeral) |
 | `/stats import [since]` | stats.py | Import message history (admin) |
 | `/stats import-status` | stats.py | Show import progress (admin) |
 | `/stats reset` | stats.py | Wipe statistics and rebuild them from history (admin) |

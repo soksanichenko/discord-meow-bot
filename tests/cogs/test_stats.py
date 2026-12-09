@@ -77,3 +77,55 @@ async def test_reset_confirm_resets_guild() -> None:
 
     tracker.reset.assert_awaited_once_with(interaction.guild)
     interaction.edit_original_response.assert_awaited_once()
+
+
+async def test_user_stats_shows_count_and_rank_for_member() -> None:
+    cog = StatsCog(MagicMock())
+    interaction = _interaction()
+    member = MagicMock(spec=discord.Member)
+    member.id = 42
+    member.display_name = 'Alice'
+
+    with patch(
+        'sources.lib.cogs.stats.get_user_stats', new=AsyncMock(return_value=(1234, 3))
+    ) as get_stats:
+        await cog.user_stats.callback(cog, interaction, member)
+
+    get_stats.assert_awaited_once_with(1, 42)
+    embed = interaction.response.send_message.call_args.kwargs['embed']
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields == {'Messages': '1,234', 'Rank': '#3'}
+    assert interaction.response.send_message.call_args.kwargs['ephemeral'] is False
+
+
+async def test_user_stats_defaults_to_invoking_user() -> None:
+    cog = StatsCog(MagicMock())
+    interaction = _interaction()
+    interaction.user = MagicMock(spec=discord.Member)
+    interaction.user.id = 7
+    interaction.user.display_name = 'Bob'
+
+    with patch(
+        'sources.lib.cogs.stats.get_user_stats', new=AsyncMock(return_value=(5, 1))
+    ) as get_stats:
+        await cog.user_stats.callback(cog, interaction, None)
+
+    get_stats.assert_awaited_once_with(1, 7)
+    assert interaction.response.send_message.call_args.kwargs['ephemeral'] is True
+
+
+async def test_user_stats_reports_missing_statistics() -> None:
+    cog = StatsCog(MagicMock())
+    interaction = _interaction()
+    member = MagicMock(spec=discord.Member)
+    member.id = 42
+    member.display_name = 'Alice'
+
+    with patch(
+        'sources.lib.cogs.stats.get_user_stats', new=AsyncMock(return_value=None)
+    ):
+        await cog.user_stats.callback(cog, interaction, member)
+
+    kwargs = interaction.response.send_message.call_args.kwargs
+    assert kwargs['ephemeral'] is True
+    assert 'Alice' in interaction.response.send_message.call_args.args[0]

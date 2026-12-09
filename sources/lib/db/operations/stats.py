@@ -29,6 +29,35 @@ async def get_leaderboard(guild_id: int, limit: int = 10) -> list[MessageStats]:
         return list(result.all())
 
 
+async def get_user_stats(guild_id: int, user_id: int) -> tuple[int, int] | None:
+    """Return a user's message count and rank within a guild.
+
+    Args:
+        guild_id: Discord guild ID.
+        user_id: Discord user ID.
+
+    Returns:
+        Tuple of (message_count, rank) where rank 1 is the top sender, or None if
+        no messages have been counted for the user.
+    """
+    async with AsyncSession() as session:
+        count = await session.scalar(
+            select(MessageStats.message_count).where(
+                MessageStats.guild_id == guild_id, MessageStats.user_id == user_id
+            )
+        )
+        if count is None:
+            return None
+        higher = await session.scalar(
+            select(func.count())
+            .select_from(MessageStats)
+            .where(
+                MessageStats.guild_id == guild_id, MessageStats.message_count > count
+            )
+        )
+        return count, (higher or 0) + 1
+
+
 async def get_channel_progress(
     guild_id: int, channel_id: int
 ) -> StatsImportProgress | None:

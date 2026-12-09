@@ -819,6 +819,26 @@ class TestGetLeaderboard:
         assert result == []
 
 
+class TestGetUserStats:
+    async def test_returns_count_and_rank(self):
+        session, ctx = _make_session()
+        session.scalar.side_effect = [50, 2]
+        with patch('sources.lib.db.operations.stats.AsyncSession', return_value=ctx):
+            from sources.lib.db.operations.stats import get_user_stats
+
+            result = await get_user_stats(guild_id=1, user_id=2)
+        assert result == (50, 3)
+
+    async def test_returns_none_when_user_has_no_stats(self):
+        session, ctx = _make_session(scalar=None)
+        with patch('sources.lib.db.operations.stats.AsyncSession', return_value=ctx):
+            from sources.lib.db.operations.stats import get_user_stats
+
+            result = await get_user_stats(guild_id=1, user_id=2)
+        assert result is None
+        assert session.scalar.await_count == 1
+
+
 class TestGetChannelProgress:
     async def test_returns_progress_when_found(self):
         progress = SimpleNamespace(guild_id=1, channel_id=100, is_completed=False)

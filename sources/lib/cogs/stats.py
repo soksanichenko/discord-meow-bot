@@ -9,6 +9,7 @@ from discord.ext import commands, tasks
 from sources.lib.db.operations.stats import (
     get_all_channel_progress,
     get_leaderboard,
+    get_user_stats,
     upsert_import_job,
 )
 from sources.lib.stats_tracker import StatsTracker
@@ -148,6 +149,41 @@ class StatsCog(commands.Cog):
             lines.append(f'{i}. **{name}** — {row.message_count:,}')
         embed.description = '\n'.join(lines)
         await interaction.response.send_message(embed=embed)
+
+    @stats.command(
+        name='user', description='Show message statistics for a server member'
+    )
+    @app_commands.describe(member='Member to show statistics for (default: you).')
+    async def user_stats(
+        self,
+        interaction: discord.Interaction,
+        member: discord.Member | None = None,
+    ) -> None:
+        """Display the message count and rank of one member.
+
+        Args:
+            interaction: The Discord interaction.
+            member: The member to look up; defaults to the invoking user.
+        """
+        target = member or interaction.user
+        result = await get_user_stats(interaction.guild_id, target.id)
+        if result is None:
+            await interaction.response.send_message(
+                f'No messages counted for {target.display_name} yet.',
+                ephemeral=True,
+            )
+            return
+
+        count, rank = result
+        embed = discord.Embed(
+            title=f'Message statistics — {target.display_name}',
+            colour=discord.Colour.gold(),
+        )
+        embed.set_thumbnail(url=target.display_avatar.url)
+        embed.add_field(name='Messages', value=f'{count:,}', inline=True)
+        embed.add_field(name='Rank', value=f'#{rank:,}', inline=True)
+        # Looking up yourself is private; looking up someone else is public.
+        await interaction.response.send_message(embed=embed, ephemeral=member is None)
 
     @stats.command(
         name='import', description='Import message history to build statistics'

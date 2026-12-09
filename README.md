@@ -111,6 +111,7 @@ channel history as a background job that resumes after restarts, or wipe the
 statistics and rebuild them from history.
 
 - `/stats leaderboard` — top 10 message senders
+- `/stats user [member]` — message count and rank of a member (default: you, shown only to you)
 - `/stats import [since]` — start or resume historical import (admin)
 - `/stats import-status` — show import progress (admin)
 - `/stats reset` — wipe statistics and rebuild them from history (admin)
