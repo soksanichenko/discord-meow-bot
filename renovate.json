@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "timezone": "Europe/Kyiv",
+  "schedule": [
+    "* * * * 0,6"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "enabledManagers": [
+    "custom.regex"
+  ],
+  "platformAutomerge": false,
+  "customManagers": [
+    {
+      "description": "Container images in the role defaults, marked with a `# renovate: datasource=... depName=... [versioning=...]` comment on the line above the version (same convention as the infra repository)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^ansible/roles/[^/]+/defaults/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n[a-z_]+:\\s*[\"']?(?<currentValue>[^\"'\\s:@]+)[\"']?\\s*\\n"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}docker{{/if}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "RSSHub publishes a dated tag per day: wait a few days so a bad build is noticed first, and never merge unseen, because merging deploys the container",
+      "matchDepNames": [
+        "diygod/rsshub"
+      ],
+      "minimumReleaseAge": "3 days",
+      "automerge": false
+    }
+  ]
+}
