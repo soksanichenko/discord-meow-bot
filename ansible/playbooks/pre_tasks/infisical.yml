@@ -19,6 +19,7 @@
     env_slug: "{{ infisical_env_slug | default('prod') }}"
     path: "{{ infisical_path }}"
     include_imports: true
+    fail_on_unexpanded_references: true
     as_dict: true
   register: _infisical_raw
   delegate_to: localhost
