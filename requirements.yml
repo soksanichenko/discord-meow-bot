@@ -2,7 +2,7 @@
 collections:
   - source: https://github.com/soksanichenko/infisical-ansible-collection.git
     type: git
-    version: 1932e5c1018699c06a1e3457451d620d56856f37
+    version: cc662018728752a225c5c6db4d4884fa5f4a4fce
   - name: community.docker
   - name: community.general
   - name: ansible.posix
