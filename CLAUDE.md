@@ -283,6 +283,9 @@ The Ansible playbook itself (`ansible-playbook -i inventories/zelgray.work -vv p
 3. Bind mounts:
    - `volumes/meow-bot/images/` → `/code/images` (read-write, birthday images; owned by the container's non-root user, see `bot_container_uid`)
 4. After container restart, Ansible polls `http://127.0.0.1:8080/health` (up to 3 min) and fails the play if the bot doesn't come up healthy.
+5. Container hardening: both containers drop all Linux capabilities and set `no-new-privileges` (role defaults `bot_cap_drop`/`bot_security_opts`, `rsshub_cap_drop`/`rsshub_security_opts`); the bot's root filesystem is read-only (`bot_read_only`) with a tmpfs `/tmp` (`bot_tmpfs`). Anything new that writes to disk must go to `/tmp` or the images mount; `TLDEXTRACT_CACHE` points tldextract's public-suffix cache at `/tmp`.
+6. RSSHub runs `rsshub_image:rsshub_image_version` (an exact dated tag, never `latest`). `renovate.json` lets Renovate propose a new tag (weekends, 3-day release age, no automerge); merging that PR deploys it through the normal chain.
+7. The `Deploy` workflow passes the built commit sha as `bot_image_tag` (the `Build` workflow tags every image with it), so a chained deploy ships exactly what was built. A manual run takes the `image_tag` input (default `latest`): use a commit sha to roll back.
 
 ## Tests
 

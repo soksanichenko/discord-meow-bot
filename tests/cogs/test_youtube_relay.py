@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from sources.lib.cogs.youtube_relay import (
     YouTubeRelayCog,
     _content_types_label,
@@ -295,3 +297,46 @@ class TestCheckLiveSessions:
         _, _, channel, patches = await self._check(None, None)
         channel.send.assert_not_awaited()
         patches['remove_live_session'].assert_awaited_once_with(7)
+
+
+class _FakeResponse:
+    status = 200
+
+    async def json(self) -> dict:
+        return {'items': [{'id': 'UC1', 'snippet': {'title': 'T'}}]}
+
+    async def __aenter__(self) -> '_FakeResponse':
+        return self
+
+    async def __aexit__(self, *exc) -> bool:
+        return False
+
+
+class _FakeSession:
+    """Records the keyword arguments of every GET."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def get(self, url: str, **kwargs) -> _FakeResponse:
+        self.calls.append({'url': url, **kwargs})
+        return _FakeResponse()
+
+
+class TestApiKeyTransport:
+    """The YouTube API key must travel in a header, never in the URL."""
+
+    @pytest.mark.parametrize('raw', ['UC1234567890', '@somehandle'])
+    async def test_resolve_channel_sends_key_in_header(self, raw: str):
+        cog = YouTubeRelayCog.__new__(YouTubeRelayCog)
+        cog.logger = MagicMock()
+        cog._session = _FakeSession()
+        with patch(
+            'sources.lib.cogs.youtube_relay.config',
+            SimpleNamespace(youtube_api_key='SECRET-KEY'),
+        ):
+            assert await cog._resolve_channel(raw) == ('UC1', 'T')
+        call = cog._session.calls[0]
+        assert 'key' not in call['params']
+        assert 'SECRET-KEY' not in str(call['params'])
+        assert call['headers'] == {'x-goog-api-key': 'SECRET-KEY'}

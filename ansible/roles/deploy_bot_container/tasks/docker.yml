@@ -16,9 +16,11 @@
 - name: Start RSSHub container
   community.docker.docker_container:
     name: rsshub
-    image: "diygod/rsshub:latest"
+    image: "{{ rsshub_image }}:{{ rsshub_image_version }}"
     state: started
     restart_policy: always
+    cap_drop: "{{ rsshub_cap_drop }}"
+    security_opts: "{{ rsshub_security_opts }}"
     networks:
       - name: "{{ docker_network }}"
     labels:
@@ -34,6 +36,10 @@
     pull: "{{ bot_image_pull }}"
     restart: yes
     restart_policy: always
+    cap_drop: "{{ bot_cap_drop }}"
+    security_opts: "{{ bot_security_opts }}"
+    read_only: "{{ bot_read_only }}"
+    tmpfs: "{{ bot_tmpfs }}"
     command:
       - "-c"
       - >-
@@ -52,6 +58,8 @@
       DISCORD_TOKEN: "{{ discord_token }}"
       HEALTH_PORT: "{{ health_port | string }}"
       BIRTHDAY_IMAGES_DIR: "/code/images"
+      # tldextract caches the public suffix list here (the root filesystem is read-only)
+      TLDEXTRACT_CACHE: "/tmp/tldextract-cache"
       YOUTUBE_API_KEY: "{{ youtube_api_key }}"
       SPOTIFY_API_CLIENT_ID: "{{ spotify_api_client_id }}"
       SPOTIFY_API_CLIENT_SECRET: "{{ spotify_api_client_secret }}"

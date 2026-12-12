@@ -48,6 +48,17 @@ from sources.lib.utils.metrics import (
 _REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=15)
 _YT_API_CHANNELS = 'https://www.googleapis.com/youtube/v3/channels'
 _YT_API_VIDEOS = 'https://www.googleapis.com/youtube/v3/videos'
+
+
+def _yt_api_headers() -> dict[str, str]:
+    """Return the YouTube Data API authentication header.
+
+    The key goes in a header, not the query string: aiohttp exception messages
+    (e.g. ``ContentTypeError``) contain the full request URL and end up in the logs.
+    """
+    return {'x-goog-api-key': config.youtube_api_key}
+
+
 _YT_RSS_BASE = 'https://www.youtube.com/feeds/videos.xml'
 
 _SEEN_WINDOW = 30  # 2× feed size so resync merges don't evict recently-posted IDs
@@ -866,19 +877,20 @@ class YouTubeRelayCog(commands.Cog):
             params = {
                 'part': 'snippet',
                 'id': identifier,
-                'key': config.youtube_api_key,
             }
         else:
             params = {
                 'part': 'snippet',
                 'forHandle': identifier,
-                'key': config.youtube_api_key,
             }
 
         try:
             with api_call_latency.labels(service='youtube').time():
                 async with self._session.get(
-                    _YT_API_CHANNELS, params=params, timeout=_REQUEST_TIMEOUT
+                    _YT_API_CHANNELS,
+                    params=params,
+                    headers=_yt_api_headers(),
+                    timeout=_REQUEST_TIMEOUT,
                 ) as resp:
                     if resp.status != 200:
                         self.logger.warning(
@@ -992,8 +1004,8 @@ class YouTubeRelayCog(commands.Cog):
                         params={
                             'part': 'liveStreamingDetails',
                             'id': video_id,
-                            'key': config.youtube_api_key,
                         },
+                        headers=_yt_api_headers(),
                         timeout=_REQUEST_TIMEOUT,
                     ) as resp:
                         data = await resp.json()
@@ -1075,8 +1087,8 @@ class YouTubeRelayCog(commands.Cog):
                         params={
                             'part': 'snippet,liveStreamingDetails',
                             'id': video_id,
-                            'key': config.youtube_api_key,
                         },
+                        headers=_yt_api_headers(),
                         timeout=_REQUEST_TIMEOUT,
                     ) as resp:
                         data = await resp.json()
@@ -1107,8 +1119,8 @@ class YouTubeRelayCog(commands.Cog):
                         params={
                             'part': 'snippet',
                             'id': yt_channel_id,
-                            'key': config.youtube_api_key,
                         },
+                        headers=_yt_api_headers(),
                         timeout=_REQUEST_TIMEOUT,
                     ) as resp:
                         data = await resp.json()
@@ -1264,8 +1276,8 @@ class YouTubeRelayCog(commands.Cog):
                         params={
                             'part': 'snippet,liveStreamingDetails',
                             'id': ','.join(batch),
-                            'key': config.youtube_api_key,
                         },
+                        headers=_yt_api_headers(),
                         timeout=_REQUEST_TIMEOUT,
                     ) as resp:
                         data = await resp.json()

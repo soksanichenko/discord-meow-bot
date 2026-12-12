@@ -9,4 +9,24 @@ health_port: 8080
 bot_image_tag: "latest"
 bot_image_pull: "always"
 bot_container_uid: 1000
+
+# Container hardening: the bot needs no Linux capabilities, never gains
+# privileges, and writes only to /tmp (command-sync hash) and the images mount.
+bot_cap_drop:
+  - ALL
+bot_security_opts:
+  - no-new-privileges:true
+bot_read_only: true
+bot_tmpfs:
+  - /tmp:rw,noexec,nosuid,size=64m
+
+# RSSHub parses content from third parties: pinned to an exact tag (Renovate
+# proposes updates, see renovate.json) and stripped of capabilities.
+rsshub_image: "diygod/rsshub"
+# renovate: datasource=docker depName=diygod/rsshub versioning=loose
+rsshub_image_version: "2026-12-12"
+rsshub_cap_drop:
+  - ALL
+rsshub_security_opts:
+  - no-new-privileges:true
 ...

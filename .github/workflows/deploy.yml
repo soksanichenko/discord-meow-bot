@@ -8,6 +8,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (a commit sha, to roll back); default: latest"
+        required: false
+        default: latest
 
 concurrency:
   group: deploy
@@ -44,4 +49,14 @@ jobs:
           INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-        run: ansible-playbook -i inventories/zelgray.work -vv playbooks/deploy.yml
+          # The Build workflow tags the image with the commit sha, so a chained
+          # deploy ships exactly the commit that was built, not whatever
+          # `latest` points to by then.
+          BOT_IMAGE_TAG: ${{ github.event.workflow_run.head_sha || inputs.image_tag || 'latest' }}
+        run: |
+          if ! [[ "$BOT_IMAGE_TAG" =~ ^[A-Za-z0-9_.-]{1,128}$ ]]; then
+            echo "Invalid image tag: $BOT_IMAGE_TAG" >&2
+            exit 1
+          fi
+          ansible-playbook -i inventories/zelgray.work -vv playbooks/deploy.yml \
+            -e "bot_image_tag=$BOT_IMAGE_TAG"
