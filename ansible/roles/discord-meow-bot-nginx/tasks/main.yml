@@ -19,6 +19,9 @@
     # takes back files already on the host that have not changed.
     rsync_opts:
       - '--chown=root:root'
+      # The pages are rendered into this directory by the template task below;
+      # without this, `delete` removes them on every deploy until that task runs.
+      - '--exclude=/*.html'
   become: yes
 
 - name: Compute meow-bot static file version hashes
