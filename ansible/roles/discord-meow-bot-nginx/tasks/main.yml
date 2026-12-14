@@ -15,6 +15,10 @@
     delete: yes
     recursive: yes
     checksum: yes
+    # The source files belong to whoever runs the deploy; unlike `owner: no`, this also
+    # takes back files already on the host that have not changed.
+    rsync_opts:
+      - '--chown=root:root'
   become: yes
 
 - name: Compute meow-bot static file version hashes
