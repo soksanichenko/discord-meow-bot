@@ -5,9 +5,9 @@ dateparser==1.5.1
 discord.py==2.7.1
 feedparser==6.0.14
 prometheus_client==0.26.0
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.10
 pydantic-settings==2.16.4
-SQLAlchemy[asyncio]==2.1.9
+SQLAlchemy[asyncio]==2.1.10
 tldextract==5.4.0
-twitchAPI==4.6.0
+twitchAPI==4.6.1
 tzlocal==5.4.5
