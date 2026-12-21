@@ -4,7 +4,7 @@ APScheduler==3.11.3
 dateparser==1.5.1
 discord.py==2.7.1
 feedparser==6.0.14
-prometheus_client==0.26.0
+prometheus_client==0.27.0
 psycopg[binary]==3.3.10
 pydantic-settings==2.16.4
 SQLAlchemy[asyncio]==2.1.10
