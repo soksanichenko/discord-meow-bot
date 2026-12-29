@@ -1,9 +1,22 @@
 ---
+# Collections are installed from GitHub pinned to a commit, not from galaxy.ansible.com:
+# Galaxy has been down since a security breach in December 2026, and a commit cannot be
+# re-pointed the way a tag can. The tag is in the comment on each entry.
 collections:
   - source: https://github.com/soksanichenko/infisical-ansible-collection.git
     type: git
     version: cc662018728752a225c5c6db4d4884fa5f4a4fce
-  - name: community.docker
-  - name: community.general
-  - name: ansible.posix
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: ade613b433b4511d918141ad926b88b5c623a207  # 5.4.2
+  # Dependency of community.docker; without it ansible-galaxy asks Galaxy for it.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 5f70dd8678885157cb186e8b64382a30cab3e12f  # 1.1.5
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: cc761228a823927e5e9e85a6d8b0683aa0269ddd  # 14.1.0
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: e98d9a0756458be1ac710988498000973889075c  # 2.2.2
 ...
